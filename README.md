@@ -63,7 +63,44 @@ Open **Index** in the top bar. Indexing reads every page once in two passes:
 | Page text | Stores page text for keyword search, chapter names from PDF bookmarks, and cover thumbnails | Up to `CPU_LIMIT` cores at low priority | Roughly 30–90 minutes, depending on disk speed and cores |
 | Meaning | Sends about 1 million passages to `nomic-embed-text` in Ollama | One GPU, about 0.5 GB VRAM | Several hours on an older GPU; the Index page shows a live estimate |
 
-Start with one family (**Index this family** on *Doctrine & Field Manuals*), try some searches, then index the rest. Both passes can be paused and resumed; finished work is never redone. Publications become searchable as soon as their page text is stored. **Page text only (no GPU)** indexes for keyword search alone.
+Start with one family (**Index this family** on *Doctrine & Field Manuals*), try some searches, then index the rest. Both passes can be paused and resumed; finished work is never redone, and a run interrupted by a restart or update continues by itself when the container starts again. Publications become searchable as soon as their page text is stored. **Page text only (no GPU)** indexes for keyword search alone.
+
+**Choose your embedding model before the meaning pass.** Vectors from different models can't be mixed, so changing `EMBED_MODEL` later means rebuilding meaning search from scratch. See [Choosing an embedding model](#choosing-an-embedding-model).
+
+## Choosing an embedding model
+
+The embedding model turns each passage into numbers that capture its meaning; it runs once over the whole vault and again for every question. `nomic-embed-text` is the default and a good balance for this collection. All of these are in the Ollama library (`ollama pull <name>`), and the app knows each one's prompt format:
+
+| Model | Size | Speed vs. nomic (rough) | Retrieval quality | Notes |
+| --- | --- | --- | --- | --- |
+| `all-minilm` | 23M | about 5× faster | Lowest | Only reads about 256 words of each passage, so long passages are cut short |
+| `snowflake-arctic-embed:33m` | 33M | about 4× faster | Fair | Good choice for CPU-only or very slow machines |
+| `nomic-embed-text` | 137M | baseline | Good | Default; stored at 512 dimensions to keep the index small |
+| `embeddinggemma` | 300M | about 2× slower | Good to very good | Google's small embedding model |
+| `mxbai-embed-large` | 335M | about 2–3× slower | Very good | Strong English retrieval |
+| `qwen3-embedding:0.6b` | 600M | about 4–5× slower | Best of these | Best results if you can spare the GPU time |
+
+Speeds scale roughly with model size and vary with your GPU. As a guide, `nomic-embed-text` on an older datacenter GPU (Tesla P100) takes several hours for the whole vault; the Index page shows a live estimate after a few publications. The answer model (`ASK_MODEL`) is separate and can be changed at any time.
+
+## Your index and keeping it safe
+
+Everything the app builds lives in one SQLite database, `fmv.db`, in your app data folder (`APPDATA_PATH`), next to its thumbnails. Ollama only computes vectors and keeps nothing. The vault folder is never written to.
+
+**Safe, the index is kept:** restarting, updating or recreating the container; moving the vault (change `VAULT_PATH`); restarting or updating Ollama; changing the answer model.
+
+**What deletes or replaces index data:**
+
+| Action | What happens |
+| --- | --- |
+| Deleting the app data folder or `fmv.db` | Everything is gone and indexing starts over |
+| A publication changes in a new vault release | After **Re-read index.csv**, that publication's text and vectors are rebuilt on the next run; everything else is kept |
+| `index.csv` no longer lists some publications | Their index rows are removed. If the drop is large (more than 5% or 25 publications), nothing is removed until you confirm on the Index page, in case the vault folder or `index.csv` is wrong |
+| **Rebuild meaning search** on the Index page | Deletes all stored vectors so they can be rebuilt with a new model; page text and keyword search are kept. It takes two clicks |
+| Stopping or interrupting a run | Only the publication in progress is discarded |
+
+**Changing the embedding model is guarded.** The database records which model and version built its vectors. If `EMBED_MODEL` no longer matches, or Ollama has a different version of the model, meaning search switches off and the Index page explains why, but nothing is deleted. Setting `EMBED_MODEL` back turns it on again. Only **Rebuild meaning search** deletes the old vectors.
+
+**Back it up.** Include `APPDATA_PATH` in your backups once the meaning pass is done; it represents hours of GPU time. Stop the container first (most backup tools do this for you) so the copy is consistent, or copy `fmv.db` together with `fmv.db-wal` and `fmv.db-shm`.
 
 ## Security
 

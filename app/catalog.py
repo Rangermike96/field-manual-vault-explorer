@@ -22,7 +22,15 @@ def _year(d):
     return int(m.group(1)) if m else None
 
 
-def load(force=False):
+def held_removals():
+    import json
+    try:
+        return json.loads(db.meta_get("held_removals", "[]"))
+    except ValueError:
+        return []
+
+
+def load(force=False, allow_mass_removal=False):
     idx = _find("index.csv")
     if idx is None:
         log.error("index.csv not found in %s", config.VAULT_DIR)
@@ -49,8 +57,18 @@ def load(force=False):
              _year(r["edition_date"]), r["status"], r["collection"], r["branch"], r["pub_type"],
              r["family"], r["group"], r["pdf_path"], r["epub_path"], r["md_path"],
              r.get("sha256_pdf"), r.get("sha256_epub"), r.get("sha256_md")))
-    # Publications dropped from a new release: remove them and their index rows.
-    gone = [x[0] for x in con.execute("SELECT id FROM pubs") if x[0] not in seen]
+    # Publications dropped from a new release: remove them and their index rows. A large drop is more
+    # likely a wrong or damaged index.csv than a real release, so it waits for confirmation instead.
+    existing = [x[0] for x in con.execute("SELECT id FROM pubs")]
+    gone = [pid for pid in existing if pid not in seen]
+    limit = max(25, len(existing) // 20)
+    if len(gone) > limit and not allow_mass_removal:
+        import json
+        log.warning("index.csv no longer lists %d publications; keeping them until removal is confirmed", len(gone))
+        db.meta_set("held_removals", json.dumps(gone))
+        gone = []
+    else:
+        db.meta_set("held_removals", "[]")
     for pid in gone:
         remove_pub_index(con, pid)
         con.execute("DELETE FROM pubs WHERE id=?", (pid,))
@@ -87,6 +105,8 @@ def _load_citations(con):
 def remove_pub_index(con, pid):
     """Drop a publication's page text, keyword index rows and vectors."""
     ids = [r[0] for r in con.execute("SELECT rowid FROM chunks WHERE pub_id=?", (pid,))]
+    if db.vec_dim() is None:
+        ids = []
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         con.execute(f"DELETE FROM vec_chunks WHERE rowid IN ({','.join('?' * len(part))})", part)

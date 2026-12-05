@@ -10,28 +10,13 @@ _client = httpx.Client(base_url=config.OLLAMA_URL, timeout=httpx.Timeout(300, co
 _aclient = None
 
 
-def _shrink(vecs: np.ndarray) -> np.ndarray:
-    """nomic-embed-text v1.5 Matryoshka truncation: layer-norm, cut to EMBED_DIM, renormalise.
-    Returned as int8 for compact storage (about 0.5 KB per chunk at 512 dims)."""
-    v = vecs.astype(np.float32)
-    if v.shape[1] > config.EMBED_DIM:
-        mu = v.mean(axis=1, keepdims=True)
-        sd = v.std(axis=1, keepdims=True) + 1e-6
-        v = ((v - mu) / sd)[:, : config.EMBED_DIM]
-    v /= np.linalg.norm(v, axis=1, keepdims=True) + 1e-9
-    return np.clip(np.round(v * 127), -127, 127).astype(np.int8)
-
-
-def embed(texts, query=False) -> np.ndarray:
-    prefix = "search_query: " if query else "search_document: "
-    r = _client.post("/api/embed", json={
-        "model": resolve(config.EMBED_MODEL) or config.EMBED_MODEL,
-        "input": [prefix + t for t in texts],
-        "truncate": True,
-        "keep_alive": config.OLLAMA_KEEP_ALIVE,
-    })
-    r.raise_for_status()
-    return _shrink(np.array(r.json()["embeddings"], dtype=np.float32))
+def embed_raw(model: str, inputs) -> np.ndarray:
+    """Float vectors exactly as the model returns them; app.embeddings decides how they are stored."""
+    r = _client.post("/api/embed", json={"model": model, "input": list(inputs), "truncate": True,
+                                         "keep_alive": config.OLLAMA_KEEP_ALIVE})
+    if r.status_code >= 400:
+        raise RuntimeError(f"Ollama answered {r.status_code}: {r.text[:300]}")
+    return np.array(r.json()["embeddings"], dtype=np.float32)
 
 
 _avail = {"at": 0.0, "value": None}
@@ -46,21 +31,30 @@ def available(max_age: float = 30) -> dict:
     return _avail["value"]
 
 
-_tags = {"at": 0.0, "names": []}
+_tags = {"at": 0.0, "models": {}}
 
 
-def models(max_age: float = 60) -> list:
-    """Model names Ollama has, cached briefly."""
+def _refresh(max_age):
     import time
     if time.time() - _tags["at"] > max_age:
         try:
             r = _client.get("/api/tags", timeout=3)
             r.raise_for_status()
-            _tags["names"] = [m["name"] for m in r.json().get("models", [])]
+            _tags["models"] = {m["name"]: m.get("digest", "") for m in r.json().get("models", [])}
         except Exception:  # noqa: BLE001
-            _tags["names"] = []
+            _tags["models"] = {}
         _tags["at"] = time.time()
-    return _tags["names"]
+    return _tags["models"]
+
+
+def models(max_age: float = 60) -> list:
+    """Model names Ollama has, cached briefly."""
+    return list(_refresh(max_age))
+
+
+def digest(name: str) -> str:
+    """Ollama's content digest for an installed model; it changes when the model is updated."""
+    return _refresh(60).get(name, "")
 
 
 def resolve(name: str):

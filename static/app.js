@@ -517,6 +517,25 @@ async function openReader(id, fmt, params) {
   readerState.cleanup = () => { prev?.(); document.removeEventListener('keydown', onKey); };
 }
 
+function embedNotice(d) {
+  const e = d.embeddings || {};
+  const fp = e.stored;
+  const built = fp ? `Meaning vectors: ${num(e.vectors)}, built with <b>${esc(fp.model)}</b> (${fp.dim} dimensions).` : '';
+  if (e.state === 'mismatch' || e.state === 'changed') {
+    return `<div class="progress" style="border-color:var(--alert)">
+      <b>Meaning search is switched off.</b>
+      <p class="note" style="margin:6px 0 10px">${esc(e.message)}</p>
+      <div class="btn-row">
+        ${e.state === 'changed' ? '<button class="btn" data-act="accept-model" data-confirm="accept" data-warn="Click again to keep the existing vectors with the updated model">Accept the updated model</button>' : ''}
+        <button class="btn" data-act="rebuild-vectors" data-confirm="rebuild" data-warn="Click again to delete ${num(e.vectors)} vectors and rebuild them">Rebuild meaning search</button>
+      </div>
+      <p class="note small" style="margin:8px 0 0">Rebuilding deletes the stored vectors and makes them again with the configured model, which takes hours of GPU time. Page text and keyword search are not affected.</p>
+    </div>`;
+  }
+  if (e.state === 'unknown') return `<p class="note">${esc(e.message || '')} ${built}</p>`;
+  return built ? `<p class="note">${built}</p>` : '';
+}
+
 function readerNote(text) { const m = $('#r-msg'); if (m) { m.hidden = !text; m.textContent = text || ''; } }
 
 async function openEpub(body, eid, find, q) {
@@ -621,6 +640,12 @@ async function indexView() {
         </div>
         ${r.errors?.length ? `<details style="margin-top:8px"><summary class="small">${r.errors.length} publication${r.errors.length === 1 ? '' : 's'} could not be read</summary><ul class="errlist">${r.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></details>` : ''}
       </div>` : ''}
+      ${embedNotice(d)}
+      ${d.held_removals?.length ? `<div class="progress" style="border-color:var(--alert)">
+        <b>${num(d.held_removals.length)} publications are no longer listed in index.csv.</b>
+        <p class="note" style="margin:6px 0 10px">That is more than a normal vault release removes, so their index is being kept. If the vault folder or index.csv is wrong, fix it and press Re-read index.csv. If the new release really dropped them, remove their index.</p>
+        <button class="btn" data-act="remove-missing" data-confirm="remove" data-warn="Click again to delete the index for ${num(d.held_removals.length)} publications">Remove their index</button>
+      </div>` : ''}
       <div class="idx-actions">
         <button class="btn primary" data-act="start" data-scope="all" ${busy ? 'disabled' : ''}>Index the whole vault</button>
         <button class="btn" data-act="start" data-scope="all" data-steps="text" ${busy ? 'disabled' : ''}>Page text only (no GPU)</button>
@@ -644,7 +669,17 @@ async function indexView() {
     const b = e.target.closest('[data-act]');
     if (!b || location.hash !== '#/index') return;
     const act = b.dataset.act;
-    const body = act === 'start' ? JSON.stringify({ scope: b.dataset.scope, steps: b.dataset.steps ? [b.dataset.steps] : ['text', 'vectors'] }) : undefined;
+    if (b.dataset.confirm && !b.dataset.armed) {
+      // destructive actions take two clicks
+      b.dataset.armed = '1';
+      b.textContent = b.dataset.warn;
+      b.classList.add('primary');
+      stopIndexPoll();
+      setTimeout(() => { if (location.hash === '#/index') draw(); }, 8000);
+      return;
+    }
+    const body = act === 'start' ? JSON.stringify({ scope: b.dataset.scope, steps: b.dataset.steps ? [b.dataset.steps] : ['text', 'vectors'] })
+      : b.dataset.confirm ? JSON.stringify({ confirm: b.dataset.confirm }) : undefined;
     b.disabled = true;
     try { await api(`/api/index/${act}`, { method: 'POST', headers: body ? { 'content-type': 'application/json' } : {}, body }); }
     catch (err) { alert(err.message); }

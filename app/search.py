@@ -3,7 +3,7 @@ import logging
 import re
 import time
 
-from . import db, ollama
+from . import db, embeddings
 
 log = logging.getLogger("fmv.search")
 
@@ -87,8 +87,9 @@ def keyword_pages(q, f, limit=200):
 
 
 def has_vectors():
+    """Meaning search runs only when vectors exist and were built by the configured model."""
     try:
-        return db.get().execute("SELECT EXISTS(SELECT 1 FROM vec_chunks)").fetchone()[0] == 1
+        return embeddings.state()["state"] == "ok"
     except Exception:  # noqa: BLE001
         return False
 
@@ -96,7 +97,7 @@ def has_vectors():
 def vector_pages(q, f, k=120):
     con = db.get()
     try:
-        qv = ollama.embed([q], query=True)[0]
+        qv = embeddings.embed_query(q)
     except Exception as e:  # noqa: BLE001
         log.warning("query embedding failed: %s", e)
         return []

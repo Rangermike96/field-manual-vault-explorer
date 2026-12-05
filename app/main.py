@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import catalog, config, db, indexer, ollama, search, vaultfs
+from . import catalog, config, db, embeddings, indexer, ollama, search, vaultfs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("fmv")
@@ -36,6 +36,7 @@ def _startup():
         catalog.load()
     except Exception:  # noqa: BLE001
         log.exception("catalog load failed")
+    indexer.runner.resume_saved()
 
 
 # ---------------------------------------------------------------- access control
@@ -429,11 +430,19 @@ def index_status():
         st["eta_s"] = int((st["total"] - st["done"]) / st["rate"]) if st["rate"] else None
     return {"runner": st, "families": indexer.coverage(), "ollama": ollama.available(),
             "models": {"embed": config.EMBED_MODEL, "ask": config.ASK_MODELS},
-            "counts": dict(con.execute("SELECT (SELECT COUNT(*) FROM pages) pages, "
-                                       "(SELECT COUNT(*) FROM chunks) chunks, "
-                                       "(SELECT COUNT(*) FROM vec_chunks) vectors").fetchone()),
+            "counts": {**dict(con.execute("SELECT (SELECT COUNT(*) FROM pages) pages, "
+                                          "(SELECT COUNT(*) FROM chunks) chunks").fetchone()),
+                       "vectors": db.vec_count()},
+            "embeddings": embeddings.state(),
+            "held_removals": catalog.held_removals(),
             "db_bytes": config.DB_PATH.stat().st_size if config.DB_PATH.exists() else 0,
             "remote": False}
+
+
+def _rebuild_vectors():
+    db.drop_vec()
+    embeddings.forget()
+    log.warning("meaning vectors deleted for a rebuild with %s", config.EMBED_MODEL)
 
 
 def _local_only(req: Request):
@@ -458,6 +467,22 @@ async def index_action(action: str, req: Request):
         r.resume()
     elif action == "cancel":
         r.cancel()
+    elif action in ("rebuild-vectors", "accept-model", "remove-missing"):
+        want = {"rebuild-vectors": "rebuild", "accept-model": "accept", "remove-missing": "remove"}[action]
+        if body.get("confirm") != want:
+            raise HTTPException(400, f'Send {{"confirm": "{want}"}} to confirm')
+        if r.status["state"] in ("running", "paused"):
+            raise HTTPException(409, "Stop indexing first")
+        if action == "rebuild-vectors":
+            await asyncio.to_thread(_rebuild_vectors)
+        elif action == "accept-model":
+            cur = (await asyncio.to_thread(embeddings.state, 0))["current"]
+            if not cur:
+                raise HTTPException(503, "Ollama is not reachable")
+            embeddings.record(cur)
+        else:
+            await asyncio.to_thread(catalog.load, True, True)
+        return {"ok": True}
     elif action == "rescan":
         changed = await asyncio.to_thread(catalog.load, True)
         con = db.get()

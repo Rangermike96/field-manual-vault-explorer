@@ -22,7 +22,7 @@ ASK_MODELS = [m.strip() for m in os.environ.get("ASK_MODELS", ASK_MODEL).split("
 if ASK_MODEL not in ASK_MODELS:
     ASK_MODELS.insert(0, ASK_MODEL)
 OLLAMA_KEEP_ALIVE = os.environ.get("OLLAMA_KEEP_ALIVE", "5m")
-EMBED_DIM = _int("EMBED_DIM", 512)          # Matryoshka truncation of nomic's 768
+EMBED_DIM = _int("EMBED_DIM", 512)          # stored size for models that support shortening (Matryoshka)
 EMBED_BATCH = _int("EMBED_BATCH", 32)
 ASK_CONTEXT_PASSAGES = _int("ASK_CONTEXT_PASSAGES", 10)
 

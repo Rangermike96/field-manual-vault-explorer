@@ -8,7 +8,7 @@ from . import config
 
 _local = threading.local()
 
-SCHEMA = f"""
+SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 
@@ -43,10 +43,6 @@ CREATE TABLE IF NOT EXISTS chunks(
   start INTEGER, stop INTEGER);
 CREATE INDEX IF NOT EXISTS chunks_pub ON chunks(pub_id);
 CREATE INDEX IF NOT EXISTS chunks_page ON chunks(page_rowid);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
-  embedding int8[{config.EMBED_DIM}] distance_metric=cosine,
-  status text, family text);
 
 CREATE TABLE IF NOT EXISTS edges(
   src TEXT, cited TEXT, target TEXT, mentions INTEGER);
@@ -107,4 +103,38 @@ def meta_set(key, value):
     con = get()
     con.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, str(value)))
+    con.commit()
+
+
+# The vector table is created when the first vectors are stored, sized for the embedding model in use.
+
+def vec_dim():
+    row = get().execute("SELECT sql FROM sqlite_master WHERE name='vec_chunks'").fetchone()
+    if not row:
+        return None
+    import re
+    m = re.search(r"\[(\d+)\]", row[0])
+    return int(m.group(1)) if m else None
+
+
+def vec_count():
+    if vec_dim() is None:
+        return 0
+    return get().execute("SELECT COUNT(*) FROM vec_chunks").fetchone()[0]
+
+
+def ensure_vec(dim: int):
+    have = vec_dim()
+    if have is None:
+        get().execute(f"CREATE VIRTUAL TABLE vec_chunks USING vec0(embedding int8[{int(dim)}] distance_metric=cosine, "
+                      f"status text, family text)")
+        get().commit()
+    elif have != dim:
+        raise RuntimeError(f"stored vectors have {have} dimensions, the model gives {dim}")
+
+
+def drop_vec():
+    con = get()
+    con.execute("DROP TABLE IF EXISTS vec_chunks")
+    con.execute("UPDATE pubs SET vec_sha=NULL")
     con.commit()

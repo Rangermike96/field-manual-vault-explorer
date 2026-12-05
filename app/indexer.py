@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 
-from . import catalog, config, db, ollama, vaultfs
+from . import catalog, config, db, embeddings, ollama, vaultfs
 
 log = logging.getLogger("fmv.indexer")
 
@@ -117,11 +117,29 @@ class Runner:
         self._pause = threading.Event()
         self._cancel = threading.Event()
         self._thread = None
+        self.current = None
 
     # public API -------------------------------------------------------------
+    def _save(self):
+        """Remember unfinished jobs so a container restart picks them up again."""
+        import json
+        jobs = ([self.current] if self.current else []) + list(self.queue)
+        db.meta_set("index_queue", json.dumps(jobs))
+
+    def resume_saved(self):
+        import json
+        try:
+            jobs = json.loads(db.meta_get("index_queue", "[]"))
+        except ValueError:
+            jobs = []
+        for j in jobs:
+            log.info("resuming indexing job: %s %s", j.get("scope"), j.get("steps"))
+            self.submit(j.get("scope") or "all", j.get("steps") or ["text", "vectors"])
+
     def submit(self, scope, steps=("text", "vectors")):
         with self.lock:
             self.queue.append({"scope": scope, "steps": list(steps)})
+            self._save()
             if not self._thread or not self._thread.is_alive():
                 self._cancel.clear()
                 self._thread = threading.Thread(target=self._run, daemon=True, name="indexer")
@@ -139,6 +157,8 @@ class Runner:
     def cancel(self):
         with self.lock:
             self.queue.clear()
+            self.current = None
+            self._save()
         self._cancel.set()
         self._pause.clear()
 
@@ -152,9 +172,13 @@ class Runner:
         while True:
             with self.lock:
                 if not self.queue:
+                    self.current = None
+                    self._save()
                     self.status.update(state="idle", step=None, current="")
                     return
                 job = self.queue.pop(0)
+                self.current = job
+                self._save()
             self._cancel.clear()
             for step in job["steps"]:
                 if self._cancel.is_set():
@@ -273,8 +297,22 @@ class Runner:
             (d / "cover.jpg").write_bytes(res["cover"])
 
     def _vectors(self, scope):
-        if not ollama.available(max_age=0).get("embed"):
-            raise RuntimeError(f"Ollama at {config.OLLAMA_URL} is unreachable or has no '{config.EMBED_MODEL}'")
+        # Ollama may still be starting (after a server reboot, for example): wait up to 15 minutes.
+        deadline = time.time() + 900
+        while not ollama.available(max_age=0).get("embed"):
+            if time.time() > deadline or self._cancel.is_set():
+                raise RuntimeError(f"Ollama at {config.OLLAMA_URL} is unreachable or has no '{config.EMBED_MODEL}'")
+            self.status["message"] = f"Waiting for Ollama at {config.OLLAMA_URL}…"
+            time.sleep(30)
+        self.status["message"] = ""
+        embeddings.invalidate()
+        st = embeddings.state(max_age=0)
+        if st["state"] in ("mismatch", "changed"):
+            raise RuntimeError(st["message"])
+        fp = st["current"]
+        db.ensure_vec(fp["dim"])
+        if st["state"] == "empty":
+            embeddings.record(fp)
         con = db.get()
         where, args = self._scope_sql(scope)
         todo = [dict(r) for r in con.execute(
@@ -297,7 +335,7 @@ class Runner:
             for i in range(0, len(rows), config.EMBED_BATCH):
                 batch = rows[i:i + config.EMBED_BATCH]
                 texts = [f"{head}. {r['section'] or ''}\n{r['t']}" for r in batch]
-                vecs = ollama.embed(texts)
+                vecs = embeddings.embed_documents(texts)
                 con.executemany(
                     "INSERT INTO vec_chunks(rowid, embedding, status, family) VALUES(?, vec_int8(?), ?, ?)",
                     [(r["rowid"], v.tobytes(), p["status"], p["family"]) for r, v in zip(batch, vecs)])
