@@ -411,7 +411,7 @@ async def ask(req: Request):
             async for piece in ollama.chat_stream(model, messages):
                 yield json.dumps({"type": "token", "t": piece}) + "\n"
         except Exception as e:  # noqa: BLE001
-            yield json.dumps({"type": "error", "error": f"The answer model did not respond ({e})."}) + "\n"
+            yield json.dumps({"type": "error", "error": f"No answer from {model}: {e}"}) + "\n"
         yield json.dumps({"type": "done"}) + "\n"
 
     return StreamingResponse(gen(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})

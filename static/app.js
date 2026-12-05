@@ -320,7 +320,7 @@ function wireAsk(q, f) {
     body.hidden = false; src.hidden = true;
     body.innerHTML = '<p class="working">Reading the best matching pages…</p>';
     go.disabled = true;
-    let text = '', sources = [];
+    let text = '', sources = [], failed = false;
     try {
       const r = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json', 'x-fmv': '1' },
         body: JSON.stringify({ q, filters: f, model: $('#ask-model')?.value }) });
@@ -345,11 +345,12 @@ function wireAsk(q, f) {
             text += m.t;
             body.innerHTML = answerHtml(text, sources, q);
           } else if (m.type === 'error') {
-            body.insertAdjacentHTML('beforeend', `<p class="err">${esc(m.error)}</p>`);
+            failed = true;
+            body.innerHTML = (text ? answerHtml(text, sources, q) : '') + `<p class="err">${esc(m.error)}</p>`;
           }
         }
       }
-      if (!text) body.innerHTML = '<p class="err">The model returned no answer. Try again, or check that Ollama is running.</p>';
+      if (!text && !failed) body.innerHTML = '<p class="err">The model returned an empty answer. Try again, or try another model.</p>';
     } catch (e) {
       body.innerHTML = `<p class="err">No answer: ${esc(e.message)}</p>`;
     } finally {
