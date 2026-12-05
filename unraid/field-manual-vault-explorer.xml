@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>field-manual-vault-explorer</Name>
+  <Repository>ghcr.io/rangermike96/field-manual-vault-explorer:latest</Repository>
+  <Registry>https://github.com/Rangermike96/field-manual-vault-explorer/pkgs/container/field-manual-vault-explorer</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Rangermike96/field-manual-vault-explorer/issues</Support>
+  <Project>https://github.com/Rangermike96/field-manual-vault-explorer</Project>
+  <Overview>Browse, search, read and download the T.REX ARMS Field Manual Vault. Searches inside every page of all 6,472 publications by words and by meaning, opens PDFs on the matching page, reads EPUB and plain text, shows editions and citations, and can answer questions with page references using a local Ollama model. Unofficial; not affiliated with T.REX ARMS. Download the vault separately from trex-arms.com.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8000]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/Rangermike96/field-manual-vault-explorer/main/static/img/icon.png</Icon>
+  <ExtraParams>--memory=2g --cpus=4 --cpu-shares=256 --user 99:100 --add-host=host.docker.internal:host-gateway --read-only --tmpfs /tmp:size=64m --security-opt no-new-privileges:true --cap-drop ALL</ExtraParams>
+  <Config Name="Web UI port" Target="8000" Default="18473" Mode="tcp" Description="Port for the web interface." Type="Port" Display="always" Required="true">18473</Config>
+  <Config Name="Vault folder" Target="/vault" Default="" Mode="ro" Description="The downloaded vault folder: the one holding index.csv, PDF/, EPUB/ and MD/. Mounted read-only." Type="Path" Display="always" Required="true"></Config>
+  <Config Name="App data" Target="/data" Default="/mnt/user/appdata/fmv-explorer" Mode="rw" Description="Index database and thumbnails, 5-7 GB when fully indexed. Keep on a cache pool." Type="Path" Display="always" Required="true">/mnt/user/appdata/fmv-explorer</Config>
+  <Config Name="Ollama URL" Target="OLLAMA_URL" Default="http://host.docker.internal:11434" Description="Your Ollama server, for meaning search and answers." Type="Variable" Display="always" Required="true">http://host.docker.internal:11434</Config>
+  <Config Name="Embedding model" Target="EMBED_MODEL" Default="nomic-embed-text" Description="Pull it in Ollama first: ollama pull nomic-embed-text" Type="Variable" Display="advanced" Required="true">nomic-embed-text</Config>
+  <Config Name="Answer model" Target="ASK_MODEL" Default="qwen3:4b-instruct-2507" Description="Ollama model that writes answers." Type="Variable" Display="always" Required="false">qwen3:4b-instruct-2507</Config>
+  <Config Name="Answer models offered" Target="ASK_MODELS" Default="qwen3:4b-instruct-2507" Description="Comma-separated models shown in the answer box." Type="Variable" Display="advanced" Required="false">qwen3:4b-instruct-2507</Config>
+  <Config Name="Password" Target="FMV_PASSWORD" Default="" Description="Leave empty for no sign-in (private network only). When set, everyone must sign in except Trusted networks." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Trusted networks" Target="TRUSTED_NETWORKS" Default="" Description="Comma-separated networks that skip sign-in and may control indexing, e.g. 192.168.1.0/24. Proxied or tunneled requests are never trusted." Type="Variable" Display="always" Required="false"></Config>
+  <Config Name="Indexing workers" Target="INDEX_WORKERS" Default="3" Description="PDF text worker processes during indexing." Type="Variable" Display="advanced" Required="false">3</Config>
+</Container>

@@ -1,0 +1,37 @@
+services:
+  fmv-explorer:
+    image: ghcr.io/rangermike96/field-manual-vault-explorer:latest
+    build: .                            # used by `docker compose up -d --build` to build from source instead
+    container_name: fmv-explorer
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}" # the owner of APPDATA_PATH; Unraid uses 99:100
+    ports:
+      - "${PORT:-18473}:8000"
+    env_file: .env
+    environment:
+      VAULT_DIR: /vault
+      DATA_DIR: /data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets OLLAMA_URL reach Ollama running on the Docker host
+    volumes:
+      - ${VAULT_PATH}:/vault:ro         # the vault is only ever read
+      - ${APPDATA_PATH}:/data           # index database and thumbnails; keep this on an SSD
+    # Hardening: the container cannot gain privileges, has no Linux capabilities, and its own files are
+    # read-only; it writes only to /data and a small in-memory /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Resource caps: the app idles near zero; these bound the one-time indexing run.
+    # CPU_LIMIT must not exceed the machine's core count, or Docker refuses to start the container.
+    mem_limit: ${MEM_LIMIT:-2g}
+    cpus: ${CPU_LIMIT:-2}
+    cpu_shares: 256                     # below the default 1024, so other containers win contention
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"

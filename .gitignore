@@ -1,0 +1,41 @@
+# Local settings (may hold a password)
+.env
+.env.*
+!.env.example
+
+# App data: index database and thumbnails
+data/
+*.db
+*.db-wal
+*.db-shm
+thumbs/
+
+# Vault content is never committed: download it from T.REX ARMS
+T.Rex Arms Field Manual Vault/
+vault/
+testvault/
+*.zip
+*.zim
+*.par2
+*.torrent
+index.csv
+SHA256SUMS
+citation-map/
+*.pdf
+*.epub
+samples/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

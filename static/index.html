@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Manual Vault</title>
+<link rel="icon" href="/static/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/public-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="bar">
+  <a class="wordmark" href="#/"><b>Field Manual Vault</b><span id="wm-count"></span></a>
+  <form id="q-form" role="search">
+    <label class="sr" for="q">Search the vault</label>
+    <input id="q" type="search" name="q" placeholder="Search by designation, title, or a question" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
+  <nav>
+    <a href="#/browse" data-nav="browse">Browse</a>
+    <a href="#/index" data-nav="index"><span class="status-dot" id="idx-dot"></span>Index</a>
+  </nav>
+</header>
+<main id="view" tabindex="-1"></main>
+<div id="reader-root"></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
